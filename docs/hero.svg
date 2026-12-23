@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 320" width="1120" height="320" font-family="Segoe UI, Arial, sans-serif"><title>Khmer Dubbing Pipeline for Cyberpunk 2077</title>
+<rect width="1120" height="320" fill="#091323"/>
+<defs><radialGradient id="sky"><stop stop-color="#873863"/><stop offset="1" stop-color="#091323"/></radialGradient><linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffed68"/><stop offset="1" stop-color="#fa387c"/></linearGradient></defs>
+<circle cx="858" cy="172" r="310" fill="url(#sky)"/><circle cx="858" cy="154" r="124" fill="url(#sun)"/>
+<path stroke="#442143" d="M730 103h260M730 115h260M730 127h260M730 139h260M730 151h260M730 163h260M730 175h260M730 187h260M730 199h260M730 211h260" stroke-width="3"/>
+<path fill="#0d192e" d="M601 320V219h26V320Z"/><path stroke="#ff6698" opacity=".65" d="M604 225h14m-14 6h8m-8 6h12M611 219v-31"/>
+<path fill="#0d192e" d="M625 320V201h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M628 207h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M649 320V154h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M652 160h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M673 320V163h26V320Z"/><path stroke="#ff6698" opacity=".65" d="M676 169h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M697 320V93h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M700 99h14m-14 6h8m-8 6h12M707 93v-31"/>
+<path fill="#0d192e" d="M721 320V141h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M724 147h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M745 320V186h26V320Z"/><path stroke="#ff6698" opacity=".65" d="M748 192h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M769 320V172h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M772 178h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M793 320V201h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M796 207h14m-14 6h8m-8 6h12M803 201v-31"/>
+<path fill="#0d192e" d="M817 320V182h26V320Z"/><path stroke="#ff6698" opacity=".65" d="M820 188h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M841 320V218h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M844 224h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M865 320V192h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M868 198h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M889 320V149h26V320Z"/><path stroke="#ff6698" opacity=".65" d="M892 155h14m-14 6h8m-8 6h12M899 149v-31"/>
+<path fill="#0d192e" d="M913 320V94h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M916 100h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M937 320V133h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M940 139h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M961 320V163h26V320Z"/><path stroke="#ff6698" opacity=".65" d="M964 169h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M985 320V188h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M988 194h14m-14 6h8m-8 6h12M995 188v-31"/>
+<path fill="#0d192e" d="M1009 320V105h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M1012 111h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M1033 320V53h26V320Z"/><path stroke="#ff6698" opacity=".65" d="M1036 59h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M1057 320V119h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M1060 125h14m-14 6h8m-8 6h12"/>
+<path fill="#0d192e" d="M1081 320V143h26V320Z"/><path stroke="#58f6e0" opacity=".65" d="M1084 149h14m-14 6h8m-8 6h12M1091 143v-31"/>
+<path fill="#0d192e" d="M1105 320V76h26V320Z"/><path stroke="#ff6698" opacity=".65" d="M1108 82h14m-14 6h8m-8 6h12"/>
+
+<path fill="#091323" d="M580 320V260h78v-49h39v22h44v-30h38v45h67v-20h54v-64h38v54h46v-36h62v-35h80v180Z"/>
+<path stroke="#58f6e0" stroke-width="4" stroke-linecap="round" d="M607 248v2M614 244v10M621 241v16M628 242v14M635 243v12M642 240v18M649 241v16M656 245v8M663 243v12M670 244v10M677 246v6M684 246v6M691 246v6M698 247v4M705 245v8M712 243v12M719 244v10M726 241v16M733 236v26M740 236v26M747 236v26M754 226v46M761 226v46M768 234v30M775 218v62M782 217v64M789 233v32M796 217v64M803 214v70M810 230v38M817 222v54M824 219v60M831 231v36M838 232v34M845 229v40M852 236v26M859 240v18M866 239v20M873 242v14M880 245v8M887 244v10M894 245v8M901 246v6M908 243v12M915 241v16M922 243v12M929 238v22M936 233v32M943 236v26M950 233v32M957 224v50M964 228v42M971 231v36M978 220v58M985 223v52M992 234v30M999 222v54M1006 224v50M1013 238v22M1020 230v38M1027 231v36M1034 240v18M1041 238v22M1048 239v20M1055 243v12M1062 244v10M1069 245v8M1076 246v6M1083 247v4M1090 247v4M1097 247v4"/>
+
+<path fill="#ffed68" d="M0 0h222l-10 10H0zM1120 320H905l10-10h205z"/>
+<text x="56" y="69" font-size="18" fill="#58f6e0" letter-spacing="3" font-weight="700">CYBERPUNK 2077   /   AUDIO TOOLS</text>
+
+<text x="52" y="148" font-size="70" fill="#ffffff" font-weight="800" letter-spacing="-2">Khmer Dubbing</text>
+
+<text x="52" y="221" font-size="70" fill="#ffed68" font-weight="800" letter-spacing="-2">Pipeline</text>
+
+<text x="57" y="275" font-size="21" fill="#c1cde5" >Python   /   PyTorch   /   VoxPocket   /   Whisper</text>
+</svg>

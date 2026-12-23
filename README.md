@@ -1,13 +1,35 @@
-# Khmer Dubbing Pipeline
+# ![Khmer Dubbing Pipeline for Cyberpunk 2077](docs/hero.svg)
 
-A Windows command-line pipeline for producing and validating Khmer voiceovers for the opening routes of Cyberpunk 2077. This source release includes the opening-route runner, from asset mapping through verified archive packaging.
+<p align="center">
+  <a href="#how-it-works">🎙️ How it works</a> ·
+  <a href="#setup-on-windows">🛠️ Setup</a> ·
+  <a href="#first-run">▶️ First run</a> ·
+  <a href="#results">📊 Results</a> ·
+  <a href="#credits">🤝 Credits</a>
+</p>
+
+Turn spoken English dialogue into Khmer voiceovers while keeping the game’s subtitles, animations, and scene timing intact. This Windows command-line tool covers the **Nomad, Streetkid, and Corpo openings** of *Cyberpunk 2077*.
+
+The challenge is keeping the performance natural. A joke can lose its punchline if the voice cuts out early. A long reply can talk over the next character. The runner checks each take against the original recording and saves the ones that pass.
 
 ## How it works
 
-1. **Map and extract.** WolvenKit reads a selected lifepath from your local install. The runner matches scene dialogue to English subtitle records and voice paths. vgmstream decodes the selected WEMs to WAV.
-2. **Translate.** The runner uses the game's English subtitle text and falls back to a local Whisper model for missing or manually flagged lines. You can edit Khmer scripts locally or explicitly send selected dialogue and scene context to a signed-in LLM through Codex CLI.
-3. **Render and validate.** VoxPocket synthesizes speech on your GPU using approved references. The runner checkpoints translations and passing audio, reuses matching recordings, checks for silence and timing mismatches, and bounds retries. You can also supply your own recorded WAVs.
-4. **Package.** The packer checks source sample counts and timing metadata, builds an audio-only archive, then unpacks and decodes the result for verification. Outputs go under the local project folder.
+| Stage | What the runner does |
+| --- | --- |
+| 🎬 [Find dialogue](pipeline/discover.py) | Reads scenes from your local game with WolvenKit, matches subtitle text to voice files, and decodes audio with vgmstream. |
+| 💬 [Translate](pipeline/translate.py) | Accepts your Khmer script or sends selected lines with scene context to an LLM when you opt in. [Local Whisper](pipeline/english.py) transcribes missing or flagged English lines. |
+| 🎙️ [Record or synthesize](pipeline/voices.py) | Uses your own WAV files or generates Khmer speech on your GPU with VoxPocket and approved voice references. |
+| 🎚️ [Check timing](pipeline/render.py) | Flags silence, possible cutoffs, and timing problems. Retries are limited. Saved takes can be reused when dialogue repeats. |
+| 📦 [Verify the archive](pipeline/archive.py) | Packages audio replacements, then unpacks and decodes them to check sample counts and timing metadata. |
+
+### Why check speech length?
+
+![Illustrative waveforms showing an English line, a Khmer take ending too early, and a replacement that fits the scene](docs/timing.svg)
+
+Padding a two-second performance with silence can make a nine-second file. The listener still hears seven empty seconds. The runner checks how long the **speech** lasts before fitting the **file** to the original sample count. Listen to the previews to judge meaning and delivery.
+
+> [!IMPORTANT]
+> This repository contains source code only. Keep game assets, scripts, recordings, model weights, tools, and credentials in private local storage. Translation with `--send` and repairs with `--luna-paraphrase` send text and context to the configured online model. Both are optional.
 
 ## Setup on Windows
 
@@ -35,9 +57,18 @@ Set up these user-supplied files under the repository's ignored `local-assets` d
 
 You can set the absolute tool paths with `DUB_WOLVENKIT`, `DUB_VGMSTREAM`, and `DUB_WEM_TOOLS`. The last one points to the encoder checkout directory. For the optional online translation step, install and sign in to the [Codex CLI](https://developers.openai.com/codex/cli/) and put it on your PATH. Set `DUB_TRANSLATION_MODEL` or `DUB_REPAIR_MODEL` to select a model available to your account. Omit them to use the CLI's default model.
 
-## Process a short opening route
+## First run
 
-Run from the repository root in PowerShell. Replace the placeholder game path with your install location.
+### 1. Choose a route and voice variant
+
+Run from the repository root in PowerShell.
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+& $py .\pipeline\dub.py --project MyDub init
+```
+
+In `pipeline/Projects/MyDub/Plan.json`, set `variant` to `female` (default) or `male`. Use a separate project for each variant. Choose `nomad`, `streetkid`, or `corpo` and replace the game path below. The 60-second budget counts authored dialogue sections, including alternate branches, so gameplay time will vary.
 
 ```powershell
 $py = ".\.venv\Scripts\python.exe"
@@ -45,13 +76,15 @@ $py = ".\.venv\Scripts\python.exe"
 & $py .\pipeline\dub.py --project MyDub status
 ```
 
-Choose `nomad`, `streetkid`, or `corpo`. The time budget counts authored dialogue sections, including alternate branches. Set `variant` to `male` or `female` in `pipeline/Projects/MyDub/Plan.json` before extraction and use a different project for another variant.
+### 2. Prepare the Khmer script
 
 Add reviewed Khmer scripts under `pipeline/Projects/MyDub/Dialogue/<section>.txt`. Each line is `LINE_ID|Khmer text`. The status command lists source lines and IDs, and `Manifest.json` gives each line's section. To draft missing translations through Codex instead, explicitly request a send.
 
 ```powershell
 & $py .\pipeline\dub.py --project MyDub translate --send --missing --available
 ```
+
+### 3. Choose a voice or supply a recording
 
 For local speech synthesis, put a mono 48 kHz PCM16 WAV you have permission to use in the project's `References` folder. Add an entry to `cast` in `Plan.json` keyed by the exact speaker label. Replace the example basename and transcript with your own.
 
@@ -67,21 +100,43 @@ For local speech synthesis, put a mono 48 kHz PCM16 WAV you have permission to u
 
 To use a recorded replacement instead of synthesizing one, place it at `Overrides/<line-id>.wav` inside the project. Use only voice recordings you have permission to process. Automatic use of source voice references requires an explicit per-speaker opt-in with `allow-voices`.
 
+### 4. Render and package
+
 ```powershell
 & $py .\pipeline\dub.py --project MyDub render
 & $py .\pipeline\dub.py --project MyDub pack
 ```
 
-Render is local by default. `--luna-paraphrase` opts into online timing repairs and sends the current Khmer line with scene context. To pause translation or rendering, run `pause-render` in another terminal. Rerun the same stage with `--resume` once it exits. The online stage can also wait for a reported usage reset and retry the saved request. Use `status`, `RenderReview.json` and `Previews` to inspect coverage and remaining holds before packaging. Verified archives are saved in `Packages` within the project. Installation and playback testing are separate steps.
+Render is local by default. `--luna-paraphrase` opts into online timing repairs and sends the current Khmer line with scene context.
 
-## Results from the original project
+### Pause and resume
 
-The source release was checked on Windows with a fresh project and a generated test WAV. It exercised the recorded-audio override path, WEM encoding and decoding, exact sample-count verification, and archive pack/unpack. The original project results below cover a different, full local setup.
+To pause translation or rendering, run `pause-render` in another terminal. Rerun the same stage with `--resume` once it exits. The online stage can also wait for a reported usage reset and retry the saved request.
 
-- An offline replay of a 4,972-entry batch reduced translation requests from 1,971 to 521 using deduplication and mocked model replies.
-- Seven WEM clips passed local encode/decode verification after fixing an assumption that every loop ends at the final sample. The encoder preserved the original loop markers and sample counts.
-- A runner update recognized 4,861 saved render entries. The original project also produced playable opening-route audio.
+Use `status`, `RenderReview.json` and `Previews` to inspect coverage and remaining holds before packaging. Verified archives are saved in `Packages` within the project. Installation and playback testing are separate steps.
 
-Project folders, extracted dialogue, recordings, model weights, binaries, and credentials belong in ignored local storage. The original Act 1 inventory and private production state are outside this source release.
+## Results
 
-*Unofficial fan project. Independent of CD PROJEKT RED.*
+**Public runner** · A Windows test used a generated WAV to verify the recording override, WEM encoding and decoding, exact sample counts, and archive packing and unpacking.
+
+**Original project** · These results come from the larger private setup. The Act 1 inventory and batch data are outside this release.
+
+| What was tested | Result |
+| --- | --- |
+| Dialogue discovery | Cataloged **30,539 unique voice files** across candidate Act 1 scenes. This counts files found, not completed dubs. |
+| Translation reuse | An offline replay of 4,972 entries reduced requests from 1,971 to 521 using mocked model replies. |
+| Recovery | The runner recognized 4,861 previously saved render entries after an update. |
+| Audio compatibility | Seven clips retained their loop markers and sample counts after encoding and decoding. Opening-route audio also played in game. |
+
+## Credits
+
+Built by **[ReachGH](https://github.com/ReachGH)**. Thanks to the developers and model authors behind the tools used here.
+
+| Contribution | Project and authors |
+| --- | --- |
+| Khmer speech synthesis | [VoxPocket-TTS-Khmer by muyleanging](https://huggingface.co/muyleanging/VoxPocket-TTS-Khmer) · [VoxCPM by OpenBMB](https://github.com/OpenBMB/VoxCPM) · [PyTorch](https://pytorch.org/) |
+| Speech recognition | [Whisper by OpenAI](https://github.com/openai/whisper) · [faster-whisper by SYSTRAN](https://github.com/SYSTRAN/faster-whisper) · [Khmer checkpoint by PhanithLIM](https://huggingface.co/PhanithLIM/whisper-small-khmer-ct2) |
+| Optional translation and timing edits | [OpenAI Codex CLI](https://github.com/openai/codex) |
+| Game archives and audio | [WolvenKit](https://github.com/WolvenKit/WolvenKit) · [vgmstream](https://github.com/vgmstream/vgmstream) · [WEM encoder by kamus1](https://github.com/kamus1/wem-encoder) |
+
+*Cyberpunk 2077* is developed by CD PROJEKT RED. This is an independent fan project. Each external tool and model has its own license and terms of use.

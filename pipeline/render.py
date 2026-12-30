@@ -1,5 +1,6 @@
 """Local voice assignment, resumable rendering and post-codec checks."""
 import math
+import time
 import os
 import re
 from pathlib import Path
@@ -382,6 +383,22 @@ class VoiceWorker:
 
     def submit(self,queue,jobs):
         save(queue,jobs)
+        for attempt in range(2):
+            code=self._submit(queue)
+            if code is None:
+                return
+            self.close()
+            if code!=75:
+                raise RuntimeError(f'Voice worker exited with code {code}. Resume to reuse saved takes.')
+            if attempt:
+                raise RuntimeError('Windows memory limit (1455) persisted on reload. Free memory and resume.')
+            print('VoxPocket hit Windows error 1455. Retrying once in 30 seconds.',flush=True)
+            for _ in range(30):
+                need(not (queue.parent.parent/'PauseRender.requested').is_file(),
+                     'Paused before retrying VoxPocket.')
+                time.sleep(1)
+
+    def _submit(self,queue):
         if self.child is None:
             self.child=subprocess.Popen(
                 [str(VOICE_PY),'-I','-B',str(ROOT/'worker.py'),str(queue),'--persistent'],
@@ -394,7 +411,7 @@ class VoiceWorker:
             if line.strip() in ('QUEUE_DONE','PAUSED'):
                 return
             print(line,end='',flush=True)
-        raise RuntimeError(f'Voice worker exited with code {self.child.wait()}. Resume to reuse saved takes.')
+        return self.child.wait()
 
 
 def clause_limits(clauses,steps):

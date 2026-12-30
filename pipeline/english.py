@@ -2,11 +2,13 @@
 import difflib
 import json
 import re
+from collections import defaultdict
+from source_language import english_only
 from files import ASSETS,load,save,sha,digest,need
 
-WHISPER_POLICY = 'multilingual-small-v1'
+WHISPER_POLICY = 'english-only-small-v2'
 WHISPER_PATH = ASSETS/'models/whisper-small'
-MIN_LANGUAGE_CONFIDENCE = .55
+MIN_LANGUAGE_CONFIDENCE = .90
 
 
 def usable_cache(entry,model_id,source_hash):
@@ -58,20 +60,26 @@ class Whisper:
         result=dict(whisper='',whisper_original='',whisper_language=language,
                     whisper_model_id=self.model_id,whisper_source_hash=row['src_wav_hash'],
                     whisper_language_probability=info.language_probability,whisper_policy=WHISPER_POLICY)
-        if info.language_probability>=MIN_LANGUAGE_CONFIDENCE:
+        if language=='en' and info.language_probability>=MIN_LANGUAGE_CONFIDENCE:
             result['whisper_original']=' '.join(s.text.strip() for s in segments if s.text.strip())
-            if language=='en':
-                result['whisper']=result['whisper_original']
-            elif result['whisper_original']:
-                translated,_=self.model.transcribe(samples,language=language,task='translate',**options)
-                result['whisper']=' '.join(s.text.strip() for s in translated if s.text.strip())
+            result['whisper']=result['whisper_original']
         save(cache,result)
         return result
 
-def english(project,rows,check=(),quiet=False):
+def english(project,rows,check=(),quiet=False,cached_only=False):
     path=project/'English.json'
     previous=load(path) if path.is_file() else {}
     existing={r['key']:r for r in previous.get('lines',[])}
+    uses=defaultdict(list)
+    for row in rows:
+        uses[row['depot'].casefold()].append(row.get('text') or '')
+    actions,phrases,checks=english_only(uses)
+    checks=set(checks)
+    manual=set(load(project/'Plan.json').get('keep_source',[]))
+    for row in rows:
+        if row['key'] in manual:
+            actions[row['depot'].casefold()]='keep'
+    initial_keeps=set(actions)
     ids={r['key'] for r in rows}
     need(set(check)<=ids,'A checked line ID does not exist in the current manifest')
     worker=None
@@ -89,7 +97,9 @@ def english(project,rows,check=(),quiet=False):
         flagged=key in check or (same_source and cached.get('audio_check_requested',False))
         speech={}
         agreement=None
-        if not text or flagged:
+        depot=row['depot'].casefold()
+        attempted=(not text or flagged or depot in checks) and depot not in initial_keeps and depot not in phrases
+        if attempted:
             fallback_count+=1
             if worker is None:
                 worker=Whisper()
@@ -98,7 +108,12 @@ def english(project,rows,check=(),quiet=False):
                         and field!='whisper_attempted'}
                 speech['whisper']=cached['whisper']
             else:
+                need(not cached_only,'Language evidence is missing or stale. Run english and render before pack.')
                 speech=worker.transcribe(project,row)
+            if (speech.get('whisper_language')!='en' or
+                    speech.get('whisper_language_probability',0)<MIN_LANGUAGE_CONFIDENCE or
+                    not speech.get('whisper','').strip()):
+                actions[depot]='keep'
         heard=speech.get('whisper')
         if heard and text:
             agreement=round(difflib.SequenceMatcher(None,norm(heard),norm(text),autojunk=False).ratio(),3)
@@ -110,11 +125,20 @@ def english(project,rows,check=(),quiet=False):
             origin='game subtitle' if text else 'unresolved English text'
         entry=dict(key=key,source_sha256=row['src_wav_hash'],game_text_sha256=row_hash,
                    whisper=heard,game_text=text,selected=selected,origin=origin,
-                   audio_check_requested=flagged,whisper_attempted=not text or flagged,word_agreement=agreement)
+                   audio_check_requested=flagged,whisper_attempted=attempted,word_agreement=agreement)
         entry.update(speech)
         output.append(entry)
-    save(path,dict(policy='game subtitle first',whisper_model=WHISPER_POLICY,
-                   lines=output))
+    for row,entry in zip(rows,output):
+        depot=row['depot'].casefold()
+        action=actions.get(depot)
+        row['source_language_action']=action
+        row['preserve_phrase']=phrases.get(depot)
+        entry.update(source_language_action=action or 'dub',preserve_phrase=phrases.get(depot))
+        if action:
+            entry['selected']=''
+    if not cached_only:
+        save(path,dict(policy='English speech only',whisper_model=WHISPER_POLICY,lines=output))
     if not quiet:
-        print(f'Prepared {len(output)} English lines. {fallback_count} needed a Whisper fallback or check.')
+        print(f'Checked {len(uses)} voice files. Keeping {len(actions)} originals. '
+              f'{fallback_count} dialogue entries needed Whisper.')
     return output

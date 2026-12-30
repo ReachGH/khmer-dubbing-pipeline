@@ -48,7 +48,10 @@ def build(project,clips,diagnostic=False):
     need(clips,'Approve at least one rendered line')
     entries={}
     payloads={}
+    from source_language import preserves_phrase
     for row,take in clips:
+        need(not row.get('source_language_action') and preserves_phrase(row,take.get('expected_khmer','')),
+             'Blocked an original-language replacement or changed native phrase.')
         key=row['depot']
         need(DEPOT.fullmatch(key) or COMMON_DEPOT.fullmatch(key),'Unexpected audio depot path')
         source=Path(take['encoded'])

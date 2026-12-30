@@ -25,7 +25,13 @@ import torch
 from voxcpm.core import VoxCPM
 need(torch.cuda.is_available() and torch.cuda.is_bf16_supported(), 'VoxPocket requires CUDA with bfloat16 support.')
 model_lock()
-model=VoxCPM(voxcpm_model_path=str(VOICE_MODEL),enable_denoiser=False,optimize=False)
+try:
+    model=VoxCPM(voxcpm_model_path=str(VOICE_MODEL),enable_denoiser=False,optimize=False)
+except OSError as error:
+    if getattr(error,'winerror',None)!=1455 and 'os error 1455' not in str(error).lower():
+        raise
+    print('Windows memory limit reached while loading VoxPocket (1455).',file=sys.stderr,flush=True)
+    raise SystemExit(75) from error
 tts=model.tts_model
 samples_per_step=tts.patch_size*tts.chunk_size
 need(tts.sample_rate/samples_per_step==6.25,'The selected model has an incompatible generation step rate.')

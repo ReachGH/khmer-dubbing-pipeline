@@ -2,6 +2,7 @@
 
 <p align="center">
   <a href="#how-it-works">🎙️ How it works</a> ·
+  <a href="#which-lines-get-dubbed">🌐 Language rules</a> ·
   <a href="#setup-on-windows">🛠️ Setup</a> ·
   <a href="#first-run">▶️ First run</a> ·
   <a href="#results">📊 Results</a> ·
@@ -17,10 +18,23 @@ The challenge is keeping the performance natural. A joke can lose its punchline 
 | Stage | What the runner does |
 | --- | --- |
 | 🎬 [Find dialogue](pipeline/discover.py) | Reads scenes from your local game with WolvenKit, matches subtitle text to voice files, and decodes audio with vgmstream. |
-| 💬 [Translate](pipeline/translate.py) | Accepts your Khmer script or sends selected lines with scene context to an LLM when you opt in. [Local multilingual Whisper](pipeline/english.py) handles missing subtitles and explicitly flagged lines. It detects the spoken language and prepares English text for translation when needed. |
+| 💬 [Translate](pipeline/translate.py) | Accepts your Khmer script or sends selected lines with scene context to an LLM when you opt in. [Multilingual Whisper](pipeline/english.py) checks missing subtitles, shared-language audio and flagged lines locally. |
 | 🎙️ [Record or synthesize](pipeline/voices.py) | Uses your own WAV files or generates Khmer speech on your GPU with VoxPocket and approved voice references. |
 | 🎚️ [Check timing](pipeline/render.py) | Flags silence, possible cutoffs, and timing problems. The final decoded speech must be within 1.25 seconds of the original speech duration. Retries are limited. Saved takes can be reused when dialogue repeats. |
 | 📦 [Verify the archive](pipeline/archive.py) | Packages audio replacements, then unpacks and decodes them to check sample counts and timing metadata. |
+
+## Which lines get dubbed?
+
+The runner targets English dialogue. It groups repeated uses of the same audio path within a project before deciding whether to replace the recording. [Language rules](pipeline/source_language.py)
+
+| Source evidence | Decision |
+| --- | --- |
+| Ordinary English voice file with a matched subtitle | Use the game text as the translation source. |
+| Kiroshi translation, standalone native expression, or conflicting language tags | Keep the original recording and omit its replacement from the archive. |
+| Mixed dialogue with a clear `mothertongue` tag | Translate the English around the expression. Require the original phrase exactly once in the Khmer script and timing repairs. |
+| Missing text, untagged shared-language recording, or explicit audio check | Use local Whisper. Keep the original if the detected language is foreign, English confidence is below 90%, or the transcript is empty. |
+
+For example, a tagged “Ready, amigo?” can become **ត្រៀមខ្លួនហើយឬនៅ amigo?** The runner checks the spelling of *amigo*. Synthesis generates the whole line, so listen to the preview to check pronunciation. The confidence threshold is a screening rule. Short clips and untagged language switches can still be misclassified.
 
 ### Why check speech length?
 
@@ -84,7 +98,7 @@ Install the multilingual model above and rerun the `english` stage for your proj
 & $py ./pipeline/dub.py --project MyDub english
 ```
 
-The runner checks the cache against the audio hash and model version and recomputes legacy Whisper results as needed. It keeps the original-language transcript for automatic voice references. If a fallback transcript changes, review the associated Khmer script or recording override before rendering again. Existing Khmer scripts and recordings are preserved. The private Act 1 queue and its reset data are outside this public release.
+Open `English.json` in the project folder. Each entry records `source_language_action` (`dub` or `keep`) and any `preserve_phrase`. Legacy Whisper results are refreshed as needed. Review existing translations and WAV overrides for affected lines. Restore missing expressions in your script, then rerun `render` and `pack`. Replace any previously installed archive for that project with the newly verified one so stale replacements cannot play.
 
 ### 2. Prepare the Khmer script
 
@@ -119,11 +133,15 @@ To use a recorded replacement instead of synthesizing one, place it at `Override
 
 Render is local by default. `--luna-paraphrase` opts into online timing repairs and sends the current Khmer line with scene context.
 
+Optional repairs default to medium reasoning effort. If your selected model supports Max, set `$env:DUB_REPAIR_EFFORT = "max"` before rendering. This setting applies only to new online repair requests.
+
 ### Pause and resume
 
 To pause translation or rendering, run `pause-render` in another terminal. Rerun the same stage with `--resume` once it exits. The online stage can also wait for a reported usage reset and retry the saved request.
 
 Use `status`, `RenderReview.json` and `Previews` to inspect coverage and remaining holds before packaging. Verified archives are saved in `Packages` within the project. Installation and playback testing are separate steps.
+
+If Windows reports paging error 1455 during model initialization, the worker waits 30 seconds and retries once. If the memory limit persists, free memory and resume. The runner checks WAV data for truncation and writes checkpoints through temporary files so a failed write preserves the previous checkpoint.
 
 ## Results
 
@@ -134,6 +152,7 @@ Use `status`, `RenderReview.json` and `Previews` to inspect coverage and remaini
 | What was tested | Result |
 | --- | --- |
 | Dialogue discovery | Cataloged **30,539 unique voice files** across candidate Act 1 scenes. This counts files found, not completed dubs. |
+| Language screening | Of 853 previously unidentified clips, 833 cleared the 90% English threshold. The other 20 retained their original audio. These are model decisions, not a human-rated accuracy score. |
 | Translation reuse | An offline replay of 4,972 entries reduced requests from 1,971 to 521 using mocked model replies. |
 | Recovery | The runner recognized 4,861 previously saved render entries after an update. |
 | Audio compatibility | Seven clips retained their loop markers and sample counts after encoding and decoding. Opening-route audio also played in game. |

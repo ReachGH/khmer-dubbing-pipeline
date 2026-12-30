@@ -12,6 +12,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from files import ROOT,load,save,put,read,need,digest,sha
 from sources import extract,assets,scan_scene,SCENE
 from english import english
+from source_language import preserves_phrase
 from translate import (parse,sections,request,codex_session,paraphrase,paraphrase_root,
                        paraphrase_text,short_reaction_rewrite,credit_wait_status)
 from archive import build
@@ -43,6 +44,13 @@ def manifest(project):
     data=load(project/'Manifest.json')
     need(data['source_plan']==source_plan(current),'Source plan changed. Run extract again for the current plan.')
     return data['lines']
+
+def render_plan(project,rows):
+    plan=config(project)
+    protected={row['key'] for row in rows if row.get('source_language_action')}
+    plan['keep_source']=sorted(protected | set(plan.get('keep_source',[])))
+    return plan
+
 
 def source_plan(plan):
     return digest({k:plan.get(k) for k in ('archives','variant','route','limit_seconds')})
@@ -82,7 +90,7 @@ def local_english(project,rows):
         old=selected.get(row['key'],{})
         need(old.get('source_sha256')==row['src_wav_hash'] and old.get('game_text_sha256')==digest(row['text']),
              'Run the English transcription stage for the current sources.')
-        output.append({**row,'text':overrides.get(row['key'],old['selected'])})
+        output.append({**row,'text':'' if row.get('source_language_action') else overrides.get(row['key'],old['selected'])})
     return output
 
 def input_words(project,rows):
@@ -104,6 +112,8 @@ def timing_batch(project,batch):
         draft=paraphrase_root(project,key,identity)/'Draft.txt'
         if draft.is_file():
             text=paraphrase_text(read(draft),key,settings['text'])
+            if not preserves_phrase(row,text):
+                continue
             rewritten[key]=(row,{**settings,'text':text},reference,
                             synthesis_identity(['luna-timing-v1',identity,text],text),override)
     return rewritten
@@ -127,6 +137,8 @@ def repair_batch(project,batch):
                 need(wav.is_relative_to((project/'References').resolve()) and sha(wav)==reference['sha256'],
                      f'{key}: saved reference changed. Check the reference before resuming.')
             text=state['text']
+            if not preserves_phrase(row,text):
+                continue
             seed=state.get('seed',(settings['seed']+1009*state['round'])%(2**32-1000))
             active[key]=(row,{**settings,'text':text,'seed':seed,'round':state['round']},reference,
                          synthesis_identity(['repair-v1',identity,state],text),override)
@@ -137,8 +149,15 @@ def render_state(project,rows,prepare_english=True,shared=None):
     from render import specification
     from shared_audio import compatible, valid_take
 
+    if prepare_english:
+        english(project,rows,quiet=True)
+    plan=render_plan(project,rows)
+    if rows and all(r['key'] in plan['keep_source'] for r in rows):
+        return {},{}
     words=input_words(project,rows)
-    plan=config(project)
+    for row in rows:
+        if row['key'] in words and row['key'] not in plan['keep_source']:
+            need(preserves_phrase(row,words[row['key']]),f"{row['key']}: restore preserve_phrase from English.json")
     rendered=load(index_path(project)) if index_path(project).is_file() else {}
     reused=dict(shared or {})
     skipped=set(plan.get('keep_source',[])) | {f.stem for f in (project/'Overrides').glob('*.wav')}
@@ -153,15 +172,14 @@ def render_state(project,rows,prepare_english=True,shared=None):
                 and compatible(row,take,gain) and valid_take(project,row,take,gain)):
             reused[key]=take
     need(words or reused,'Translate this project or put reviewed Khmer in Dialogue first.')
-    if prepare_english:
-        english(project,rows,quiet=True)
     legacy={}
     batch=specification(project,plan,rows,{k:v for k,v in words.items() if k not in reused},legacy)
     alternates=timing_batch(project,{k:v for k,v in batch.items()
                                    if k in rendered and rendered[k]['identity']!=v[3]})
     alternates.update(repair_batch(project,batch))
     current={k:v for k,v in rendered.items() if k in batch and
-             (v['identity']==batch[k][3] or k in alternates and v['identity']==alternates[k][3])}
+             (v['identity']==batch[k][3] or k in alternates and v['identity']==alternates[k][3])
+             and valid_take(project,batch[k][0],v,gain)}
     old={k:v for k,v in legacy.items() if k in rendered and k not in current}
     previous={**old,**timing_batch(project,old),**repair_batch(project,old)}
     for key,spec in previous.items():
@@ -192,7 +210,8 @@ def render_rounds(project,rows,luna_paraphrase,retry_luna,worker):
     from render import render,previews,attempt_limit,apply_voice_gain,verify_fitted_spans,alternate_reference
     from review import select_clips
     from shared_audio import import_take, local_groups, peer_work, reuse_local, source_key
-    plan=config(project)
+    english(project,rows,quiet=True)
+    plan=render_plan(project,rows)
     pause=project/'PauseRender.requested'
     need(not pause.is_file(),'Render is paused. Use render --resume to continue.')
     _,selected=peer_work(project,rows,plan)
@@ -201,12 +220,12 @@ def render_rounds(project,rows,luna_paraphrase,retry_luna,worker):
     for row in rows:
         key=row['key']
         donor=selected.get(source_key(row))
-        if key not in skipped and donor and donor[0]!=project:
+        if key not in skipped and donor and donor[0]!=project and preserves_phrase(row,donor[2]['expected_khmer']):
             need(not pause.is_file(),'Render is paused. Use render --resume to continue.')
             reused[key]=import_take(project,row,donor)
     if reused:
         print(f'Reused {len(reused)} dialogue takes by exact game audio path.',flush=True)
-    batch,previous=render_state(project,rows,shared=reused)
+    batch,previous=render_state(project,rows,prepare_english=False,shared=reused)
     legacy=timing_batch(project,{k:v for k,v in batch.items()
                                 if k not in previous or previous[k]['identity']!=v[3]})
     active={**batch,**legacy,**repair_batch(project,batch)}
@@ -362,8 +381,9 @@ def approve(project,rows,keys):
 def pack(project,rows,diagnostic=False):
     path=approval_path(project)
     need(index_path(project).is_file(),'No render index. Run render before pack.')
+    english(project,rows,quiet=True,cached_only=True)
     _,safe=render_state(project,rows,prepare_english=False)
-    keep_source=set(config(project).get('keep_source',[]))
+    keep_source=set(render_plan(project,rows)['keep_source'])
     needed={row['key'] for row in rows}-keep_source
     if not diagnostic:
         missing=needed-safe.keys()
@@ -371,6 +391,9 @@ def pack(project,rows,diagnostic=False):
         need(not missing and not extraction_holds,
              f'Release needs complete Khmer coverage. {len(missing)} dialogue lines and '
              f'{len(extraction_holds)} extraction holds remain. See RenderReview.json and Manifest.json.')
+    if not needed:
+        print('All selected clips keep original audio. No archive needed.')
+        return
     if diagnostic or not path.is_file():
         from review import saved_selection
         clips=saved_selection(project,rows,safe)
@@ -389,6 +412,8 @@ def pack(project,rows,diagnostic=False):
     sources={r['key']:r for r in rows}
     clips=[]
     for key,checksum in decisions.items():
+        if key in keep_source:
+            continue
         need(key in safe and safe[key]['wem_sha256']==checksum,
              f'{key} approval is stale. Review the new take or use unapprove.')
         clips.append((sources[key],safe[key]))
@@ -589,12 +614,12 @@ def main():
             selected=local_english(project,rows)
             if args.section:selected=[row for row in selected if row['section']==args.section]
             need(selected,'No selected section')
-            missing=[r['key'] for r in selected if not r['text']]
+            missing=[r['key'] for r in selected if not r['text'] and not r.get('source_language_action')]
             need(args.missing or not missing,'Unresolved English for '+', '.join(missing)+'. Use EnglishOverride.txt after listening.')
             shared=None
             if args.missing:
                 from shared_audio import shared_text
-                shared=shared_text(project,selected,config(project))
+                shared=shared_text(project,selected,render_plan(project,rows))
             request(project,selected,args.retry,args.missing,args.available,shared)
         elif args.command=='render':
             need(not args.retry_luna or args.luna_paraphrase,'Use --retry-luna with --luna-paraphrase.')

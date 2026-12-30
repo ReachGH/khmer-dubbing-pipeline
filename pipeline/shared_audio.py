@@ -8,6 +8,7 @@ from wave import Error as WaveError
 from files import check_spoken_khmer, digest, load, media_info, read, sha
 from review import SpeechReview, choose_take, selection_fingerprint
 from translate import parse, sections
+from source_language import preserves_phrase
 
 
 def source_key(row):
@@ -18,11 +19,18 @@ def valid_take(project, row, take, gain):
     from render import MAX_SPEECH_DIFFERENCE
 
     try:
+        if not isinstance(take,dict) or not all(
+            type(take[field]) is int and 0 < take[field] <= row['frames']
+            for field in ('source_speech_frames','fitted_speech_frames')
+        ):
+            return False
         if take.get('voice_gain', 1) != gain or abs(
             take['source_speech_frames'] - take['fitted_speech_frames']
         ) > MAX_SPEECH_DIFFERENCE:
             return False
         text = take['expected_khmer']
+        if row.get('source_language_action') or not preserves_phrase(row,text):
+            return False
         parse('line|' + text, ['line'])
         check_spoken_khmer(text, row['key'])
         encoded, decoded = Path(take['encoded']), Path(take['decoded'])
@@ -99,7 +107,7 @@ def shared_text(project, rows, plan):
         if peer != project:
             drafts[source] = take['expected_khmer']
     return {row['key']: drafts[source_key(row)] for row in rows
-            if source_key(row) in drafts and row['key'] not in keep_source}
+            if source_key(row) in drafts and row['key'] not in keep_source and preserves_phrase(row,drafts[source_key(row)])}
 
 
 def identity(row, take):

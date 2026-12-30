@@ -50,11 +50,15 @@ def put(path, text):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=path.parent, prefix='.pending-')
-    with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    Path(name).replace(path)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def save(path, data):
@@ -76,6 +80,9 @@ def sha(path):
 def media_info(path, channels=1):
     with wave.open(str(path),'rb') as w:
         need(w.getparams()[:3] == (channels,2,48000), f'Unsupported PCM profile: {path}')
+        need(w.getnframes() > 0, f'Empty PCM file: {path}')
+        w.setpos(w.getnframes()-1)
+        need(len(w.readframes(1)) == channels*2, f'Truncated PCM file: {path}')
         return w.getnframes()
 
 

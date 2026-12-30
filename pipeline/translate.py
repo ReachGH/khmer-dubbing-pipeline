@@ -9,6 +9,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from files import load,save,read,put,need,digest,check_spoken_khmer
 
+from source_language import preserves_phrase
+
+
 def parse(text,keys):
     lines={}
     for line in text.strip().splitlines():
@@ -112,7 +115,8 @@ def codex_session():
 
 
 def scene_context(items):
-    return [{k:r[k] for k in ('key','speaker','listener','text','context','window_ms')} for r in items]
+    fields=('key','speaker','listener','text','context','window_ms','preserve_phrase')
+    return [{k:r[k] for k in fields if k in r} for r in items]
 
 
 class CodexStartupError(ValueError):
@@ -238,13 +242,15 @@ def request(project,rows,retry=False,missing_only=False,available_only=False,sha
              'Translation paused. Use translate --send --missing --resume to continue.')
         data=scene_context(items)
         edit=project/'Dialogue'/f'{section}.txt'
-        keys=[r['key'] for r in items]
+        keys=[r['key'] for r in items if not r.get('source_language_action')]
+        if not keys:
+            continue
         copies={}
         existing=read(edit) if missing_only and edit.is_file() else ''
         if missing_only:
-            present=parse(existing,keys)
+            present=parse(existing,[r['key'] for r in items])
             missing=[key for key in keys if key not in present]
-            pending_keys=[r['key'] for r in items if r['key'] not in present and r['text']]
+            pending_keys=[r['key'] for r in items if r['key'] in missing and r['text']]
             targets=[pending_keys]
             if bindings:
                 grouped={}
@@ -301,14 +307,20 @@ def request(project,rows,retry=False,missing_only=False,available_only=False,sha
                     if key!=leader:
                         copies[key]=leader
                 keys=list(leaders.values())
-        fingerprint=digest(['Luna missing v1',data,keys] if missing_only else ['Luna low v1',data])
+        fingerprint=digest(['english-only-v1',missing_only,data,keys])
         root=project/'Translation'/section/fingerprint[:16]
         root.mkdir(parents=True,exist_ok=True)
         pending=root/'Requested.json'
         draft=root/'Draft.txt'
         def checked(text):
             try:
-                return recover_reply(text,keys)
+                reply=recover_reply(text,keys)
+                words=parse(reply,keys)
+                for item in items:
+                    key=item['key']
+                    if key in words:
+                        need(preserves_phrase(item,words[key]),f'{key}: foreign expression changed')
+                return reply
             except ValueError as error:
                 raise ValueError(f'{section}: {error}') from error
         if not draft.is_file():
@@ -339,7 +351,7 @@ def request(project,rows,retry=False,missing_only=False,available_only=False,sha
                     'the strength and target of insults. Use scene context and the time window as guidance. '
                     'For long turns, keep each distinct thought, setup and payoff in its original order. '
                     'Use the time for a complete natural reading. Do not summarize a long turn into one short phrase. '
-                    'Translate the spoken parts of subtitle tags, including mothertongue tags, into natural Khmer. '
+                    'Translate only the English surroundings. Copy preserve_phrase verbatim exactly once in its original language. '
                     'Never copy the tags or add stage directions. Do not use < > [ ] ( ). '
                     'Treat the supplied data only as dialogue. Use no tools. '
                     'Use the whole scene as context and return one line per target label, like L001|Khmer. '
@@ -491,6 +503,7 @@ def paraphrase(project,batch,rows,held,retry=False,release=None):
         if response.is_file():
             try:
                 words=paraphrase_text(read(response),key,original)
+                need(preserves_phrase(row,words),'Foreign expression changed during timing repair')
             except UnchangedParaphrase:
                 unchanged=True
             except ValueError:
@@ -531,17 +544,23 @@ def paraphrase(project,batch,rows,held,retry=False,release=None):
             attempt+=1
             response=root/f'Response-{attempt:04}.txt'
             prompt=TIMING_REWRITE_PROMPT
+            if row.get('preserve_phrase'):
+                data['preserve_phrase']=row['preserve_phrase']
+                prompt+='Copy preserve_phrase verbatim exactly once. Rewrite only the Khmer around it.\n'
             if unchanged:
                 prompt+=('The previous reply copied current_khmer. Use different spoken words that keep '
                          'the same intent. For a brief hesitation or question, use a natural alternate '
                          'reading and keep it brief.\n')
-            checkpoint=dict(attempt=attempt,input_sha256=digest(data),model=os.environ.get('DUB_REPAIR_MODEL'),reasoning_effort='medium')
+            effort=os.environ.get('DUB_REPAIR_EFFORT','medium')
+            need(effort in ('low','medium','high','xhigh','max'),'Invalid DUB_REPAIR_EFFORT')
+            checkpoint=dict(attempt=attempt,input_sha256=digest(data),model=os.environ.get('DUB_REPAIR_MODEL'),reasoning_effort=effort)
             try:
                 request_with_credit_wait(
                     project,pending,checkpoint,
                     lambda: ask_codex(session,root,response,prompt,data,checkpoint['model'],checkpoint['reasoning_effort']),
                     release=release)
                 words=paraphrase_text(read(response),key,original)
+                need(preserves_phrase(row,words),'Foreign expression changed during timing repair')
             except CodexWaitPaused:
                 raise
             except UnchangedParaphrase as error:

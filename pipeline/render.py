@@ -8,7 +8,7 @@ import sys
 from files import ROOT,VOICE_PY,model_lock,load,save,sha,digest,need,offline_env
 from review import SpeechReview
 from files import check_spoken_khmer, media_info
-from voices import manual,select,ranked_clips,reference_transcript,eligible
+from voices import manual,select,ranked_clips,reference_input,reference_transcript,eligible
 
 
 WRITTEN_LAUGH = re.compile(r'(?<![\u1780-\u17d3])(?:ហេ[\s,]*ហេ|ហា[\s,]*ហា|ហះ[\s,]*ហះ)'
@@ -69,9 +69,9 @@ def ref_for(project,config,rows,english,speaker,automatic,legacy=False):
             with wave.open(row['source'],'rb') as src:
                 out.writeframes(src.readframes(src.getnframes()))
                 duration+=src.getnframes()/48000
-            text=english[key]['selected']
+            text=reference_input(english[key])
             transcript=text if legacy and text.startswith('<kiroshi ') else reference_transcript(text)
-            need(transcript,f'No spoken English transcript for voice-reference line {key}')
+            need(transcript,f'No spoken transcript for voice-reference line {key}')
             scripts.append(transcript)
     need(1.3<=duration<=12,'Use one or more clean reference lines totalling 1.3 to 12 seconds')
     wav=project/'References'/(digest([refs,[rows[key]['src_wav_hash'] for key in refs]])+'.wav')
@@ -342,6 +342,8 @@ def verify_fitted_spans(batch,takes,held):
             held[key]=dict(reason='Final Khmer speech differs from English by more than 1.25 seconds',
                            source_speech_frames=original,fitted_speech_frames=dubbed,attempts=[])
         else:
+            take['source_speech_frames']=original
+            take['fitted_speech_frames']=dubbed
             verified[key]=take
     return verified
 

@@ -17,9 +17,9 @@ The challenge is keeping the performance natural. A joke can lose its punchline 
 | Stage | What the runner does |
 | --- | --- |
 | 🎬 [Find dialogue](pipeline/discover.py) | Reads scenes from your local game with WolvenKit, matches subtitle text to voice files, and decodes audio with vgmstream. |
-| 💬 [Translate](pipeline/translate.py) | Accepts your Khmer script or sends selected lines with scene context to an LLM when you opt in. [Local Whisper](pipeline/english.py) transcribes missing or flagged English lines. |
+| 💬 [Translate](pipeline/translate.py) | Accepts your Khmer script or sends selected lines with scene context to an LLM when you opt in. [Local multilingual Whisper](pipeline/english.py) handles missing subtitles and explicitly flagged lines. It detects the spoken language and prepares English text for translation when needed. |
 | 🎙️ [Record or synthesize](pipeline/voices.py) | Uses your own WAV files or generates Khmer speech on your GPU with VoxPocket and approved voice references. |
-| 🎚️ [Check timing](pipeline/render.py) | Flags silence, possible cutoffs, and timing problems. Retries are limited. Saved takes can be reused when dialogue repeats. |
+| 🎚️ [Check timing](pipeline/render.py) | Flags silence, possible cutoffs, and timing problems. The final decoded speech must be within 1.25 seconds of the original speech duration. Retries are limited. Saved takes can be reused when dialogue repeats. |
 | 📦 [Verify the archive](pipeline/archive.py) | Packages audio replacements, then unpacks and decodes them to check sample counts and timing metadata. |
 
 ### Why check speech length?
@@ -51,7 +51,7 @@ Set up these user-supplied files under the repository's ignored `local-assets` d
 | `WolvenKit/WolvenKit.CLI.exe` | Extract the [WolvenKit CLI release](https://github.com/WolvenKit/WolvenKit/releases) with its companion files. |
 | `vgmstream/vgmstream-cli.exe` | Extract the [vgmstream Windows CLI release](https://github.com/vgmstream/vgmstream/releases) with its companion files. |
 | `wem-encoder/wav2wem.py` | Get the [kamus1 WEM encoder](https://github.com/kamus1/wem-encoder/tree/v0.1.0) source and place its Windows `encode.exe` in that checkout's `build` directory. Follow the upstream release instructions to verify the binary. |
-| `models/en/` | Download the [faster-whisper-tiny.en](https://huggingface.co/Systran/faster-whisper-tiny.en) snapshot for English fallback. |
+| `models/whisper-small/` | Download the multilingual [faster-whisper-small](https://huggingface.co/Systran/faster-whisper-small) snapshot for subtitle fallback. Place `model.bin` and its companion files directly in this folder. |
 | `models/km/` | Download the [Khmer Whisper CTranslate2 model](https://huggingface.co/PhanithLIM/whisper-small-khmer-ct2) for local speech review. |
 | `models/voice/` | Download the [VoxPocket-TTS-Khmer](https://huggingface.co/muyleanging/VoxPocket-TTS-Khmer) checkpoint under `checkpoints/final-43200`, then put that checkpoint's contents directly in `models/voice/`. |
 
@@ -75,6 +75,16 @@ $py = ".\.venv\Scripts\python.exe"
 & $py .\pipeline\dub.py --project MyDub auto --opening nomad --seconds 60 --game "C:\Games\Cyberpunk 2077" --english
 & $py .\pipeline\dub.py --project MyDub status
 ```
+
+### Updating an existing project
+
+Install the multilingual model above and rerun the `english` stage for your project.
+
+```powershell
+& $py ./pipeline/dub.py --project MyDub english
+```
+
+The runner checks the cache against the audio hash and model version and recomputes legacy Whisper results as needed. It keeps the original-language transcript for automatic voice references. If a fallback transcript changes, review the associated Khmer script or recording override before rendering again. Existing Khmer scripts and recordings are preserved. The private Act 1 queue and its reset data are outside this public release.
 
 ### 2. Prepare the Khmer script
 

@@ -1,33 +1,72 @@
 """Use matched game text first and transcribe only missing or flagged lines."""
 import difflib
+import json
 import re
-import sys
 from files import ASSETS,load,save,sha,digest,need
+
+WHISPER_POLICY = 'multilingual-small-v1'
+WHISPER_PATH = ASSETS/'models/whisper-small'
+MIN_LANGUAGE_CONFIDENCE = .55
+
+
+def usable_cache(entry,model_id,source_hash):
+    if not isinstance(entry,dict):
+        return False
+    probability=entry.get('whisper_language_probability')
+    if (entry.get('whisper_policy')!=WHISPER_POLICY or
+            entry.get('whisper_model_id')!=model_id or
+            entry.get('whisper_source_hash')!=source_hash or
+            not isinstance(probability,(int,float)) or not 0<=probability<=1 or
+            not isinstance(entry.get('whisper_language'),str) or
+            not isinstance(entry.get('whisper_original'),str) or
+            not isinstance(entry.get('whisper'),str)):
+        return False
+    return not entry['whisper'] or (
+        probability>=MIN_LANGUAGE_CONFIDENCE and bool(entry['whisper_original'].strip()))
+
 
 class Whisper:
     def __init__(self):
-        self.path=ASSETS/'models/en'
+        self.path=WHISPER_PATH
+        need((self.path/'model.bin').is_file(), f'Missing local multilingual Whisper model: {self.path}')
         self.model_id=sha(self.path/'model.bin')
         self.model=None
 
     def transcribe(self,project,row):
         need(sha(row['source'])==row['src_wav_hash'],'English source checksum mismatch')
-        key=digest([self.model_id,row['src_wav_hash'],'tiny-en-v1'])
+        key=digest([self.model_id,row['src_wav_hash'],WHISPER_POLICY])
         cache=project/'EnglishCache'/(key+'.json')
         if cache.is_file():
-            return load(cache)['whisper']
+            try:
+                result=load(cache)
+            except (json.JSONDecodeError,UnicodeError):
+                result=None
+            if usable_cache(result,self.model_id,row['src_wav_hash']):
+                return result
         from faster_whisper import WhisperModel
         from scipy.signal import resample_poly
         import soundfile as sf
         if self.model is None:
             self.model=WhisperModel(str(self.path),device='cpu',compute_type='int8',local_files_only=True,cpu_threads=5)
         audio,rate=sf.read(row['source'],dtype='float32')
-        need(rate==48000 and audio.ndim==1,'Unexpected English transcription input')
-        segments,_=self.model.transcribe(resample_poly(audio,1,3),language='en',beam_size=4,
-                                         condition_on_previous_text=False,vad_filter=False)
-        heard=' '.join(s.text.strip() for s in segments if s.text.strip())
-        save(cache,dict(whisper=heard))
-        return heard
+        need(rate==48000 and (audio.ndim==1 or audio.ndim==2 and audio.shape[1]==2),
+             'Unexpected Whisper transcription input')
+        samples=resample_poly(audio.mean(axis=1) if audio.ndim==2 else audio,1,3)
+        options=dict(beam_size=4,condition_on_previous_text=False,vad_filter=False)
+        segments,info=self.model.transcribe(samples,task='transcribe',**options)
+        language=info.language
+        result=dict(whisper='',whisper_original='',whisper_language=language,
+                    whisper_model_id=self.model_id,whisper_source_hash=row['src_wav_hash'],
+                    whisper_language_probability=info.language_probability,whisper_policy=WHISPER_POLICY)
+        if info.language_probability>=MIN_LANGUAGE_CONFIDENCE:
+            result['whisper_original']=' '.join(s.text.strip() for s in segments if s.text.strip())
+            if language=='en':
+                result['whisper']=result['whisper_original']
+            elif result['whisper_original']:
+                translated,_=self.model.transcribe(samples,language=language,task='translate',**options)
+                result['whisper']=' '.join(s.text.strip() for s in translated if s.text.strip())
+        save(cache,result)
+        return result
 
 def english(project,rows,check=(),quiet=False):
     path=project/'English.json'
@@ -48,28 +87,33 @@ def english(project,rows,check=(),quiet=False):
         cached=existing.get(key,{})
         same_source=cached.get('source_sha256')==row['src_wav_hash'] and cached.get('game_text_sha256')==row_hash
         flagged=key in check or (same_source and cached.get('audio_check_requested',False))
-        heard=None
+        speech={}
         agreement=None
         if not text or flagged:
             fallback_count+=1
-            if same_source and cached.get('whisper_attempted') is True:
-                heard=cached['whisper']
+            if worker is None:
+                worker=Whisper()
+            if same_source and usable_cache(cached,worker.model_id,row['src_wav_hash']):
+                speech={field:value for field,value in cached.items() if field.startswith('whisper_')
+                        and field!='whisper_attempted'}
+                speech['whisper']=cached['whisper']
             else:
-                if worker is None:
-                    worker=Whisper()
-                heard=worker.transcribe(project,row)
-            if heard and text:
-                agreement=round(difflib.SequenceMatcher(None,norm(heard),norm(text),autojunk=False).ratio(),3)
+                speech=worker.transcribe(project,row)
+        heard=speech.get('whisper')
+        if heard and text:
+            agreement=round(difflib.SequenceMatcher(None,norm(heard),norm(text),autojunk=False).ratio(),3)
         if heard and (not text or (flagged and norm(heard)!=norm(text))):
             selected=heard
             origin='local Whisper for flagged mismatch' if text else 'local Whisper for missing subtitle'
         else:
             selected=text
             origin='game subtitle' if text else 'unresolved English text'
-        output.append(dict(key=key,source_sha256=row['src_wav_hash'],game_text_sha256=row_hash,
-                           whisper=heard,game_text=text,selected=selected,origin=origin,
-                           audio_check_requested=flagged,whisper_attempted=not text or flagged,word_agreement=agreement))
-    save(path,dict(policy='game subtitle first',whisper_model='faster-whisper tiny.en local',
+        entry=dict(key=key,source_sha256=row['src_wav_hash'],game_text_sha256=row_hash,
+                   whisper=heard,game_text=text,selected=selected,origin=origin,
+                   audio_check_requested=flagged,whisper_attempted=not text or flagged,word_agreement=agreement)
+        entry.update(speech)
+        output.append(entry)
+    save(path,dict(policy='game subtitle first',whisper_model=WHISPER_POLICY,
                    lines=output))
     if not quiet:
         print(f'Prepared {len(output)} English lines. {fallback_count} needed a Whisper fallback or check.')

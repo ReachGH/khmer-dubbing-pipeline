@@ -53,6 +53,12 @@ def reference_transcript(text):
     return spoken
 
 
+def reference_input(entry):
+    if entry.get('origin', '').startswith('local Whisper'):
+        return entry.get('whisper_original', '')
+    return entry.get('selected', '')
+
+
 def score(row,text):
     duration=row['frames']/48000
     spoken=reference_transcript(text)
@@ -96,7 +102,7 @@ def ranked_clips(rows,english,excluded=()):
     used=set(excluded)
     for row in rows:
         key=row['key']
-        text=english.get(key,{}).get('selected','')
+        text=reference_input(english.get(key,{}))
         if not text or row['src_wav_hash'] in used:
             continue
         try:
@@ -136,7 +142,7 @@ def select(project,config,rows,english,refresh=False):
         for row in rows:
             if row['speaker']!=speaker:
                 continue
-            text=english.get(row['key'],{}).get('selected','')
+            text=reference_input(english.get(row['key'],{}))
             if text:
                 candidates[row['key']]=binding(row,text)
         previous=old.get(speaker,{})

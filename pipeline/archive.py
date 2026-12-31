@@ -48,8 +48,9 @@ def build(project,clips,diagnostic=False):
     need(clips,'Approve at least one rendered line')
     entries={}
     payloads={}
-    from source_language import preserves_phrase
+    from source_language import preserves_phrase, short_source
     for row,take in clips:
+        need(not short_source(row),f"Source clip under one second cannot be replaced: {row['depot']}")
         need(not row.get('source_language_action') and preserves_phrase(row,take.get('expected_khmer','')),
              'Blocked an original-language replacement or changed native phrase.')
         key=row['depot']

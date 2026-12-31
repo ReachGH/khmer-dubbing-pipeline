@@ -3,6 +3,11 @@ import re
 from xml.etree.ElementTree import ParseError, fromstring
 
 
+def short_source(row):
+    """Source audio is 48 kHz. Frame counts measure the entire clip."""
+    return row['frames'] < 48000
+
+
 def native_parts(text):
     """Return the authored native phrase and its English surroundings."""
     text = (text or '').strip()
@@ -49,3 +54,5 @@ def english_only(uses):
         elif not any(t.strip() for t in texts) or '\\common\\' in path:
             checks.append(path)
     return actions, phrases, sorted(checks)
+
+

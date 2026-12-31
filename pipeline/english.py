@@ -3,7 +3,7 @@ import difflib
 import json
 import re
 from collections import defaultdict
-from source_language import english_only
+from source_language import english_only, short_source
 from files import ASSETS,load,save,sha,digest,need
 
 WHISPER_POLICY = 'english-only-small-v2'
@@ -77,7 +77,7 @@ def english(project,rows,check=(),quiet=False,cached_only=False):
     checks=set(checks)
     manual=set(load(project/'Plan.json').get('keep_source',[]))
     for row in rows:
-        if row['key'] in manual:
+        if row['key'] in manual or short_source(row):
             actions[row['depot'].casefold()]='keep'
     initial_keeps=set(actions)
     ids={r['key'] for r in rows}

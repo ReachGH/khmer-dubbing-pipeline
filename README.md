@@ -29,6 +29,7 @@ The runner targets English dialogue. It groups repeated uses of the same audio p
 
 | Source evidence | Decision |
 | --- | --- |
+| Source clip shorter than one second | Keep the original recording. Skip transcription, translation and synthesis. Exactly one second remains eligible under the language rules below. |
 | Ordinary English voice file with a matched subtitle | Use the game text as the translation source. |
 | Kiroshi translation, standalone native expression, or conflicting language tags | Keep the original recording and omit its replacement from the archive. |
 | Mixed dialogue with a clear `mothertongue` tag | Translate the English around the expression. Require the original phrase exactly once in the Khmer script and timing repairs. |
